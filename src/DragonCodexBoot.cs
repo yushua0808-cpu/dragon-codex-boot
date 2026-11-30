@@ -127,6 +127,13 @@ namespace DragonCodexBoot {
   [DllImport("dwmapi.dll")] public static extern int DwmUnregisterThumbnail(IntPtr thumb);
   [DllImport("dwmapi.dll")] public static extern int DwmUpdateThumbnailProperties(IntPtr thumb,ref ThumbProperties props);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h,int attr,out int val,int size);
+  [DllImport("dwmapi.dll",EntryPoint="DwmGetWindowAttribute")]
+  private static extern int GetWindowFrame(IntPtr h,int attr,out Bounds bounds,int size);
+  public static Bounds VisibleBounds(IntPtr h) {
+   Bounds bounds;
+   if(GetWindowFrame(h,9,out bounds,Marshal.SizeOf(typeof(Bounds)))==0&&bounds.Width>0&&bounds.Height>0)return bounds;
+   return ClientBounds(h);
+  }
   public static Bounds ClientBounds(IntPtr h) {
    Bounds r;Point p=new Point();
    if(!GetClientRect(h,out r)||!ClientToScreen(h,ref p))return new Bounds();
@@ -186,20 +193,28 @@ namespace DragonCodexBoot {
   private Bounds initialBounds;
   private double stableSince,lastProbe=-1;
   private bool ready,opened,holding,closing,startedFade,thumbnailFailed;
-  private double endedAt=-1;
+  private const double FadeSeconds=.65;
+  private double fadeStartedAt=-1;
+  private bool playbackStarted;
+  private double playbackStartedAt;
+  private bool FollowClient { get { return !cfg.MatchClientToPlayer; } }
   public BootWindow(Config c,string baseDir) {
    cfg=c;root=baseDir;Title=String.IsNullOrWhiteSpace(c.DisplayName)?"Dragon Codex Boot":c.DisplayName;
    WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;ShowInTaskbar=false;
-   AllowsTransparency=false;Topmost=true;Background=new SolidColorBrush(Color.FromRgb(250,247,253));
+   AllowsTransparency=FollowClient;Topmost=true;Background=new SolidColorBrush(Color.FromRgb(250,247,253));
    target=Native.FindApp(cfg);
    System.Windows.Forms.Screen screen=target!=IntPtr.Zero?System.Windows.Forms.Screen.FromHandle(target)
     :System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position);
    System.Drawing.Rectangle monitor=screen.Bounds;
    initialBounds=Geometry.Centered(new Bounds(monitor.Left,monitor.Top,monitor.Width,monitor.Height),cfg.PlayerWidth,cfg.PlayerHeight);
-   Width=cfg.PlayerWidth;Height=cfg.PlayerHeight;WindowStartupLocation=WindowStartupLocation.Manual;
+   if(FollowClient&&target!=IntPtr.Zero&&!Native.IsIconic(target)) {
+    Bounds frame=Native.VisibleBounds(target);
+    if(frame.Width>0&&frame.Height>0)initialBounds=frame;
+   }
+   Width=initialBounds.Width;Height=initialBounds.Height;WindowStartupLocation=WindowStartupLocation.Manual;
    Grid grid=new Grid();
    media=new MediaElement { LoadedBehavior=MediaState.Manual,UnloadedBehavior=MediaState.Manual,
-    Stretch=Stretch.Uniform,ScrubbingEnabled=true,Volume=Geometry.Clamp(cfg.Volume) };
+    Stretch=FollowClient?Stretch.UniformToFill:Stretch.Uniform,ScrubbingEnabled=true,Volume=Geometry.Clamp(cfg.Volume) };
    grid.Children.Add(media);
    status=new TextBlock { HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,
     Margin=new Thickness(20,20,20,38),FontSize=16,Foreground=new SolidColorBrush(Color.FromRgb(115,91,144)),
@@ -220,9 +235,11 @@ namespace DragonCodexBoot {
    Loaded+=delegate {
     wall.Start();
     if(target==IntPtr.Zero)LaunchApp();
-    media.Source=new Uri(Path.GetFullPath(Path.Combine(root,cfg.Video)));
-    media.Play();timer.Start();Log("started fixed-player="+initialBounds.Width+"x"+initialBounds.Height
-     +" at "+initialBounds.Left+","+initialBounds.Top);
+    if(!FollowClient||(target!=IntPtr.Zero&&!Native.IsIconic(target)))StartPlayback();
+    else {
+     status.Text="Codex正在启动…  Esc跳过";status.Visibility=Visibility.Visible;
+    }
+    timer.Start();
    };
    media.MediaOpened+=delegate {
     opened=true;Bounds actual=Native.ClientBounds(host);
@@ -233,7 +250,7 @@ namespace DragonCodexBoot {
     Log("media-failed: "+e.ErrorException.Message);status.Text="视频无法播放，正在转入Codex";status.Visibility=Visibility.Visible;
     HandOff();
    };
-   media.MediaEnded+=delegate { endedAt=wall.Elapsed.TotalSeconds;HandOff(); };
+   media.MediaEnded+=delegate { if(FollowClient)BeginFade();else HandOff(); };
    timer=new DispatcherTimer(DispatcherPriority.Render);timer.Interval=TimeSpan.FromMilliseconds(16);
    timer.Tick+=Tick;
    Closed+=delegate { timer.Stop();media.Stop();DropThumbnail(); };
@@ -246,6 +263,28 @@ namespace DragonCodexBoot {
     Marshal.StructureToPtr(pos,lParam,false);handled=true;
    }
    return IntPtr.Zero;
+  }
+  private void StartPlayback() {
+   playbackStarted=true;
+   playbackStartedAt=wall.Elapsed.TotalSeconds;
+   status.Visibility=Visibility.Collapsed;
+   media.Source=new Uri(Path.GetFullPath(Path.Combine(root,cfg.Video)));
+   media.Play();
+   Log("started player="+initialBounds.Width+"x"+initialBounds.Height+" at "+initialBounds.Left+","+initialBounds.Top);
+  }
+  private void FollowTargetBounds() {
+   Bounds frame=Native.VisibleBounds(target);
+   if(frame.Width<=0||frame.Height<=0||
+    (frame.Left==initialBounds.Left&&frame.Top==initialBounds.Top&&frame.Width==initialBounds.Width&&frame.Height==initialBounds.Height))return;
+   initialBounds=frame;
+   Native.SetWindowPos(host,IntPtr.Zero,frame.Left,frame.Top,frame.Width,frame.Height,0x4|0x10);
+  }
+  private void BeginFade() {
+   if(closing||fadeStartedAt>=0)return;
+   if(target==IntPtr.Zero||!Native.IsWindow(target)) { HandOff();return; }
+   Native.SetForegroundWindow(target);
+   fadeStartedAt=wall.Elapsed.TotalSeconds;
+   Log("fade-started");
   }
   private void AlignTarget() {
    if(!cfg.MatchClientToPlayer||target==IntPtr.Zero||alignedHandle==target)return;
@@ -269,6 +308,7 @@ namespace DragonCodexBoot {
    if(candidate!=stableHandle) { stableHandle=candidate;stableSince=now;ready=false; }
    else ready=now-stableSince>=.6;
    target=candidate;
+   if(FollowClient&&ready)FollowTargetBounds();
    // Visible/responsive/stable is a window heuristic, not an official Codex content-ready event.
   }
   private void RegisterThumbnail() {
@@ -282,10 +322,20 @@ namespace DragonCodexBoot {
   }
   private void Tick(object sender,EventArgs e) {
    if(closing)return;
+   if(fadeStartedAt>=0) {
+    double progress=(wall.Elapsed.TotalSeconds-fadeStartedAt)/FadeSeconds;
+    Opacity=1-Geometry.Ease(progress);
+    if(progress>=1) { Log("fade-completed");HandOff(); }
+    return;
+   }
    Probe();
    if(wall.Elapsed.TotalSeconds>cfg.MaxWaitSeconds+20) { Log("wait-timeout");HandOff();return; }
+   if(!playbackStarted) {
+    if(ready)StartPlayback();
+    return;
+   }
    if(!opened) {
-    if(wall.Elapsed.TotalSeconds>12) { Log("media-open-timeout");HandOff(); }
+    if(wall.Elapsed.TotalSeconds-playbackStartedAt>12) { Log("media-open-timeout");HandOff(); }
     return;
    }
    double t=media.Position.TotalSeconds;
@@ -296,6 +346,10 @@ namespace DragonCodexBoot {
    }
    if(holding&&ready) {
     holding=false;status.Visibility=Visibility.Collapsed;media.Play();Log("window-available");
+   }
+   if(FollowClient) {
+    if(ready&&media.NaturalDuration.HasTimeSpan&&t>=media.NaturalDuration.TimeSpan.TotalSeconds-FadeSeconds)BeginFade();
+    return;
    }
    if(ready&&t>=cfg.HoldAt)AlignTarget();
    if(t>=cfg.TransitionStart&&ready) {
@@ -315,7 +369,6 @@ namespace DragonCodexBoot {
     // Safe fallback gives a crossfade to the actual window if live thumbnails are unavailable.
     if(thumbnailFailed)Opacity=1-a;
    }
-   if(endedAt>=0&&wall.Elapsed.TotalSeconds-endedAt>.25)HandOff();
   }
   private void HandOff() {
    if(closing)return;closing=true;
