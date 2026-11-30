@@ -14,7 +14,7 @@
 | `MaxWaitSeconds` | 等待预算；当前实现达到 `MaxWaitSeconds + 20` 秒总墙钟时间后结束 |
 | `Volume` | 0–1 音量 |
 | `PlayerWidth` / `PlayerHeight` | 固定播放窗口的物理像素尺寸 |
-| `MatchClientToPlayer` | 是否将真实客户端客户区对齐到播放窗口 |
+| `MatchClientToPlayer` | `false` 时播放窗口跟随 Codex 的可见边界，保留客户端窗口状态，片尾淡出。为铺满窗口，视频按原比例缩放并裁切边缘。`true` 时保留固定尺寸和 DWM 缩略图过渡 |
 | `AutoReplaceEntrypoints` | 首次运行自动替换可识别的启动快捷方式，默认 `true`；启动前设为 `false` 可关闭 |
 | `ScanAllLocalDrives` | 除桌面、开始菜单和快速启动目录外，也扫描本地固定磁盘，默认 `true`；设为 `false` 仅扫描这些常用目录 |
 | `ScreenFrames` | 视频中屏幕区域的矩形关键帧 |
@@ -59,4 +59,4 @@ Get-StartApps | Where-Object { $_.Name -match 'ChatGPT|Codex' }
 "PlayerHeight": 720
 ```
 
-物理像素大小不随 Windows 缩放比例变化。首版有意保留固定尺寸行为，不自动缩小超出显示器的播放器。
+物理像素大小不随 Windows 缩放比例变化。跟随模式冷启动时，固定尺寸用于等待窗口，找到 Codex 后才开始播放。
