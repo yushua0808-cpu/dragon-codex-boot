@@ -4,7 +4,9 @@ if (window.__DSH_STARTUP__) {
 }
 
 window.addEventListener('dsh-startup:done', () => startupHost.postMessage('done'), { once: true });
-window.addEventListener('error', () => startupHost.postMessage('failed'), true);
+window.addEventListener('error', (event) => {
+  if (!(event.target instanceof HTMLMediaElement)) startupHost.postMessage('failed');
+}, true);
 window.addEventListener('unhandledrejection', () => startupHost.postMessage('failed'));
 document.addEventListener('DOMContentLoaded', () => {
   const root = document.getElementById('dsh-startup-root');

@@ -17,7 +17,8 @@ final class StartupWebView: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        // Apply the existing volume setting to the upstream synthesized effects.
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        // Use the launcher volume for local narration and synthesized effects.
         let audio = WKUserScript(
             source: "window.startupHostVolume = \(volume);",
             injectionTime: .atDocumentStart,
@@ -51,6 +52,7 @@ final class StartupWebView: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         loadTimeout = nil
         view.navigationDelegate = nil
         view.configuration.userContentController.removeScriptMessageHandler(forName: "startup")
+        view.pauseAllMediaPlayback(completionHandler: nil)
         view.stopLoading()
     }
 

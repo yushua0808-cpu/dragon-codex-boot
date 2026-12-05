@@ -33,6 +33,14 @@ mkdir -p \
 cp "$build_root/DragonCodexBootMac" "$app_bundle/Contents/MacOS/DragonCodexBootMac"
 cp "$repo_root/config/launcher.macos.example.json" "$app_bundle/Contents/Resources/launcher.macos.example.json"
 cp -R "$repo_root/macos/Sources/DragonCodexBootMac/StartupScreen" "$app_bundle/Contents/Resources/"
+local_voice="$repo_root/.local/startup-voice"
+if [[ -d "$local_voice" ]]; then
+  bundled_voice="$app_bundle/Contents/Resources/StartupScreen/voice"
+  mkdir -p "$bundled_voice"
+  for clip in "$local_voice"/line-{1..6}.mp3; do
+    if [[ -f "$clip" ]]; then cp "$clip" "$bundled_voice/"; fi
+  done
+fi
 cp "$repo_root/media/MEDIA_NOTICE.md" "$app_bundle/Contents/Resources/MEDIA_NOTICE.md"
 cp "$repo_root/LICENSE" "$repo_root/THIRD_PARTY_NOTICES.md" "$app_bundle/Contents/Resources/"
 

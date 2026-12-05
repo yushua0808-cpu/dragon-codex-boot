@@ -65,11 +65,11 @@
   }
 
   // Display sequence only; does not authenticate, create sessions, or index workspaces.
-  // Optional upstream asset hooks remain for compatibility. No audio assets are distributed.
+  // Local narration is supplied by the launcher build. The sequence works without the clips.
   var STEPS = [
     {
-      zh: '开启协作序列',
-      en: 'COLLABORATION SEQUENCE READY',
+      zh: '需要访问许可',
+      en: 'ACCESS PERMISSION REQUIRED',
       say: 'Ready to collaborate.',
       audio: 'line-1',
       log: '等待开启协作序列…',
@@ -82,8 +82,8 @@
       progress: 0.34
     },
     {
-      zh: '确认工作代号',
-      en: 'OPERATOR IDENTIFICATION',
+      zh: '身份资料确认',
+      en: 'IDENTITY VERIFICATION',
       say: 'Confirm your callsign.',
       audio: 'line-2',
       log: '载入本地显示代号…',
@@ -96,8 +96,8 @@
       progress: 0.5
     },
     {
-      zh: '建立协作通道',
-      en: 'COLLABORATION CHANNEL READY',
+      zh: '接收访问需求',
+      en: 'ACCESS REQUEST RECEIVED',
       say: 'Collaboration channel ready.',
       audio: 'line-3',
       log: '协作通道就绪…',
@@ -109,8 +109,8 @@
       assembleLogo: true
     },
     {
-      zh: '展开工作空间',
-      en: 'WORKSPACE SEQUENCE STARTED',
+      zh: '开始读取权限',
+      en: 'PERMISSION READ STARTED',
       say: 'Preparing your workspace.',
       audio: 'line-4',
       log: '准备工作空间显示…',
@@ -122,8 +122,8 @@
       hex: true
     },
     {
-      zh: '序列就绪 · 即刻创造',
-      en: 'SEQUENCE COMPLETE · LET’S BUILD',
+      zh: '读取完毕 · 核验通过',
+      en: 'READ COMPLETE · VERIFIED',
       say: 'Sequence complete. Let’s build.',
       audio: 'line-5',
       log: '协作启动序列播放完成',
@@ -286,7 +286,7 @@
     '<div class="dsu-reticle"></div>' +
     '<div class="dsu-hex"></div>' +
     '<div class="dsu-welcome">' +
-      '<div class="dsu-w1">WELCOME TO</div>' +
+      '<div class="dsu-w1"></div>' +
       '<div class="dsu-w2"></div>' +
       '<div class="dsu-w3"></div>' +
       '<div class="dsu-w4"></div>' +
@@ -378,6 +378,7 @@
   ui.brand3b.textContent = C.brand3a
   ui.brand3s.textContent = C.brand3b
   ui.footText.textContent = C.footer
+  ui.w1.textContent = 'WELCOME, ' + C.identity
   ui.w2.textContent = C.welcomeBox
   ui.w4.textContent = '欢迎 ' + C.identity + ' 访问'
   ui.idline.textContent = '· OPERATOR : ' + C.identityId
@@ -903,6 +904,9 @@
        *    onend 时按估算兜底，绝不把动画卡死。
        */
       line: function (en, zh, asset) {
+        if (C.voiceSource === 'local') {
+          return C.voice && !finished ? window.startupNarration.play(asset) : Promise.resolve(0)
+        }
         /* 有真声素材就优先用素材（音色就是你给的那个）；拿不到再回落 TTS */
         if (asset && C.voice && C.voiceSource !== 'tts' && !finished) {
           return audio.ensureAsset(asset).then(function (ok) {
@@ -950,7 +954,11 @@
       },
       listVoices: function () { return voices.slice() },
       /** 只有这里才真的掐断语音（跳过 / 揭幕） */
-      stop: function () { try { if (supported) window.speechSynthesis.cancel() } catch (e) {} setMeter(false) }
+      stop: function () {
+        window.startupNarration?.stop()
+        try { if (supported) window.speechSynthesis.cancel() } catch (e) {}
+        setMeter(false)
+      }
     }
 
     /** TTS 合成并等它念完，resolve 实际时长(ms)；拿不到引擎时 resolve 0。 */
@@ -1005,20 +1013,23 @@
   /* 语音/音效接线：声卡要等用户手势才能出声，这里挂一次性解锁 */
   voice.attach(q('.dsu-voice'))
   ;(function preloadVoices() {
-    if (C.voiceSource === 'tts') return
+    if (C.voiceSource !== 'asset') return
     for (var i = 0; i < STEPS.length; i++) if (STEPS[i].audio) audio.ensureAsset(STEPS[i].audio)
     audio.ensureAsset('line-6')   /* 终幕欢迎语 */
   })()
   ;(function wireSound() {
-    voice.load()
-    if (voice.supported && typeof window.speechSynthesis.addEventListener === 'function') {
-      try { window.speechSynthesis.addEventListener('voiceschanged', function () { voice.load() }) } catch (e) {}
+    if (C.voiceSource !== 'local') {
+      voice.load()
+      if (voice.supported && typeof window.speechSynthesis.addEventListener === 'function') {
+        try { window.speechSynthesis.addEventListener('voiceschanged', function () { voice.load() }) } catch (e) {}
+      }
     }
     var unlocked = false
     function unlock() {
       if (unlocked) return
       unlocked = true
-      voice.unlock()
+      if (C.voiceSource === 'local') audio.resume()
+      else voice.unlock()
       document.removeEventListener('pointerdown', unlock, true)
       document.removeEventListener('keydown', unlock, true)
       document.removeEventListener('touchstart', unlock, true)
@@ -1225,11 +1236,6 @@
     /* 底部日志和终幕里的「欢迎 xxx 访问」区分开，避免同一句出现两遍 */
     setSubtitle('协作序列完成，准备进入 Codex', 'READY TO BUILD WITH CODEX')
     audio.chime()
-    /* 终幕欢迎语：用从 Video Project 3 截出来的真声素材（line-6）。
-       素材缺失 / voiceSource=tts / voice 关闭时自动静音，不会退回 TTS 念白 ——
-       因为这条素材是「欢迎访问」整句，和动态身份名称无关。 */
-    var welcome = voice.line(null, null, 'line-6')
-
     ui.status.classList.remove('dsu-in')
     ui.subEn.classList.remove('dsu-in')
     ui.rule.classList.remove('dsu-in')
@@ -1239,10 +1245,13 @@
     ui.center.classList.add('dsu-off')
     ui.dots.hidden = true
 
+    var welcome
     return wait(360)
       .then(function () {
+        if (finished) return
         ui.welcome.classList.add('dsu-in')
         ui.idline.classList.remove('dsu-in')
+        welcome = voice.line(null, null, 'line-6')
         return wait(420)
       })
       .then(function () {
