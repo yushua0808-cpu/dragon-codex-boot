@@ -22,7 +22,7 @@ swiftc \
   -framework CoreGraphics \
   -framework WebKit \
   "$repo_root/macos/Sources/DragonCodexBootCore/LauncherConfiguration.swift" \
-  "$repo_root/macos/Sources/DragonCodexBootMac/main.swift" \
+  "$repo_root/macos/Sources/DragonCodexBootMac/DragonCodexBootMacApp.swift" \
   "$repo_root/macos/Sources/DragonCodexBootMac/StartupWebView.swift" \
   -o "$build_root/DragonCodexBootMac"
 

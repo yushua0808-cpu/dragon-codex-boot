@@ -74,7 +74,7 @@ final class SmokeTest: NSObject, NSApplicationDelegate {
                 }
                 let interaction = self.scenario == "escape"
                     ? "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))"
-                    : "document.querySelector('\(selector)').click()"
+                    : "document.querySelector('\(selector)').click(); true"
                 self.phase += 1
                 do {
                     _ = try await startup.view.evaluateJavaScript(interaction)
