@@ -1,6 +1,7 @@
 # macOS 版
 
-macOS 版是 `macos/` 下的 Swift 原生启动器，要求 macOS 13 或更新版本以及 Swift 5.9 以上。直接打开启动器时，它使用系统 `AVKit` 播放本地 MP4、启动 `com.openai.codex`，并在可配置的等待点暂停。
+<font color="red"><del>macOS 版是 `macos/` 下的 Swift 原生启动器，要求 macOS 13 或更新版本以及 Swift 5.9 以上。直接打开启动器时，它使用系统 `AVKit` 播放本地 MP4、启动 `com.openai.codex`，并在可配置的等待点暂停。</del></font>
+<font color="green">macOS 集成版是 `macos/` 下的 Swift 原生启动器，要求 macOS 13 或更新版本以及 Swift 5.9 以上。默认用 WKWebView 播放 App 包内的交互动画，保留两次点击确认和之后的扫描、欢迎和揭幕。可通过配置切回 AVKit 播放本地 MP4。</font>
 
 ## 从 Codex 图标启动动画
 
@@ -29,7 +30,10 @@ macOS 版是 `macos/` 下的 Swift 原生启动器，要求 macOS 13 或更新�
 - 启动器不会改写 Dock、Launch Services 或 Codex App。可选监视器只增加当前用户的 LaunchAgent，用户可在系统设置中停用或通过卸载脚本移除。
 - `AppBundleIdentifier` 默认是 `com.openai.codex`。如果本机使用不同的发行渠道，可填写准确的 `AppPath`，例如 `/Applications/Codex.app`。
 - 配置位于 `~/Library/Application Support/DragonCodexBoot/`；首次运行会从 App 包复制配置模板。MP4 在该目录下的 `media/startup.mp4`，也可在配置里填绝对路径。启动信息写入 macOS Console。
-- 构建脚本会把 `media/startup.mp4` 和 `media/MEDIA_NOTICE.md` 一并装进 App；首次运行时复制到用户配置目录。
+- <font color="red"><del>构建脚本会把 `media/startup.mp4` 和 `media/MEDIA_NOTICE.md` 一并装进 App；首次运行时复制到用户配置目录。</del></font>
+- <font color="green">构建会将交互动画和 MP4 一并打入 App。选择 MP4 模式后，若用户目录缺少随包视频，启动器会复制该视频。</font>
+- <font color="green">在 `launcher.json` 中设置 `"AnimationMode": "WebView"` 或 `"AnimationMode": "MP4"`。旧配置缺少此字段时默认用 WebView。监视器启动时读取配置，修改后需重启监视器。</font>
+- <font color="green">WebView 只加载随包页面和本地脚本，禁止网络连接。Esc、页面跳过、加载失败、脚本异常或超过 `MaxWaitSeconds` 都会关闭覆盖窗口并切回 Codex。</font>
 
 ## 构建
 
@@ -47,7 +51,8 @@ macOS 版是 `macos/` 下的 Swift 原生启动器，要求 macOS 13 或更新�
 ~/Library/Application Support/DragonCodexBoot/media/startup.mp4
 ```
 
-编辑同目录的 `launcher.json`，按视频修改 `HoldAt`、`TransitionStart`、`TransitionEnd`、`Volume`。如 Codex 未被自动找到，可填写应用 Bundle Identifier 或 `AppPath`。
+<font color="red"><del>编辑同目录的 `launcher.json`，按视频修改 `HoldAt`、`TransitionStart`、`TransitionEnd`、`Volume`。如 Codex 未被自动找到，可填写应用 Bundle Identifier 或 `AppPath`。</del></font>
+<font color="green">MP4 模式可按视频修改 `HoldAt`、`TransitionStart`、`TransitionEnd`。`Volume` 对两种模式生效。如 Codex 未被自动找到，可填写应用 Bundle Identifier 或 `AppPath`。</font>
 
 ## 验证
 
@@ -56,6 +61,8 @@ macOS 版是 `macos/` 下的 Swift 原生启动器，要求 macOS 13 或更新�
 ```
 
 该脚本检查 Swift 编译、配置校验、淡出曲线、App 与登录监视器清单、本机签名及随包媒体。它不注册登录监视器、不启动 Codex，也不验证窗口匹配和焦点交接；这些行为需要在安装了 Codex 的 macOS 桌面上手动确认。完整 Xcode 环境下也可运行 `swift test --package-path macos` 执行单元测试。
+
+<font color="green">在 macOS 桌面会话运行 `./scripts/test-macos.sh --webview`，会额外打开测试窗口，检查两次确认、终幕、跳过按钮、页面 Esc 处理和缺少脚本后的自动退出。测试不安装监视器。</font>
 
 ## 独立轻量版
 

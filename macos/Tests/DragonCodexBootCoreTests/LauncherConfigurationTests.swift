@@ -7,7 +7,18 @@ final class LauncherConfigurationTests: XCTestCase {
         let json = #"{"DisplayName":"Dragon Codex Boot","Video":"media/startup.mp4","AppBundleIdentifier":"com.openai.codex","AppPath":"","HoldAt":11.3,"TransitionStart":12.7,"TransitionEnd":13.65,"MaxWaitSeconds":60,"Volume":1,"Fullscreen":true,"PlayerWidth":1920,"PlayerHeight":1080}"#
         let configuration = try LauncherConfiguration.decode(from: Data(json.utf8))
         XCTAssertEqual(configuration.appBundleIdentifier, "com.openai.codex")
+        XCTAssertEqual(configuration.animationMode, .webView)
         XCTAssertTrue(configuration.fullscreen)
+    }
+
+    func testExplicitMP4ModeDecodesAndRequiresVideo() throws {
+        var configuration = LauncherConfiguration(animationMode: .mp4)
+        let encoded = try JSONEncoder().encode(configuration)
+        XCTAssertEqual(try LauncherConfiguration.decode(from: encoded).animationMode, .mp4)
+        configuration.video = ""
+        XCTAssertThrowsError(try configuration.validate())
+        configuration.animationMode = .webView
+        XCTAssertNoThrow(try configuration.validate())
     }
 
     func testPlayerFadesSmoothlyAcrossConfiguredTransition() {

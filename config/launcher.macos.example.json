@@ -1,5 +1,6 @@
 {
   "DisplayName": "Dragon Codex Boot",
+  "AnimationMode": "WebView",
   "Video": "media/startup.mp4",
   "AppBundleIdentifier": "com.openai.codex",
   "AppPath": "",

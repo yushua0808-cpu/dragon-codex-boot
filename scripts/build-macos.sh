@@ -20,8 +20,10 @@ swiftc \
   -framework AppKit \
   -framework AVKit \
   -framework CoreGraphics \
+  -framework WebKit \
   "$repo_root/macos/Sources/DragonCodexBootCore/LauncherConfiguration.swift" \
   "$repo_root/macos/Sources/DragonCodexBootMac/main.swift" \
+  "$repo_root/macos/Sources/DragonCodexBootMac/StartupWebView.swift" \
   -o "$build_root/DragonCodexBootMac"
 
 rm -rf "$app_bundle"
@@ -30,6 +32,7 @@ mkdir -p \
   "$app_bundle/Contents/Resources"
 cp "$build_root/DragonCodexBootMac" "$app_bundle/Contents/MacOS/DragonCodexBootMac"
 cp "$repo_root/config/launcher.macos.example.json" "$app_bundle/Contents/Resources/launcher.macos.example.json"
+cp -R "$repo_root/macos/Sources/DragonCodexBootMac/StartupScreen" "$app_bundle/Contents/Resources/"
 cp "$repo_root/media/MEDIA_NOTICE.md" "$app_bundle/Contents/Resources/MEDIA_NOTICE.md"
 cp "$repo_root/LICENSE" "$repo_root/THIRD_PARTY_NOTICES.md" "$app_bundle/Contents/Resources/"
 

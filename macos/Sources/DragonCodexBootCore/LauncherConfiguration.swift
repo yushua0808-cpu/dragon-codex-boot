@@ -1,7 +1,13 @@
 import Foundation
 
+public enum StartupMode: String, Codable {
+    case webView = "WebView"
+    case mp4 = "MP4"
+}
+
 public struct LauncherConfiguration: Codable, Equatable {
     public var displayName: String
+    public var animationMode: StartupMode
     public var video: String
     public var appBundleIdentifier: String
     public var appPath: String
@@ -16,6 +22,7 @@ public struct LauncherConfiguration: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case displayName = "DisplayName"
+        case animationMode = "AnimationMode"
         case video = "Video"
         case appBundleIdentifier = "AppBundleIdentifier"
         case appPath = "AppPath"
@@ -31,6 +38,7 @@ public struct LauncherConfiguration: Codable, Equatable {
 
     public init(
         displayName: String = "Dragon Codex Boot",
+        animationMode: StartupMode = .webView,
         video: String = "media/startup.mp4",
         appBundleIdentifier: String = "com.openai.codex",
         appPath: String = "",
@@ -44,6 +52,7 @@ public struct LauncherConfiguration: Codable, Equatable {
         playerHeight: Int = 1080
     ) {
         self.displayName = displayName
+        self.animationMode = animationMode
         self.video = video
         self.appBundleIdentifier = appBundleIdentifier
         self.appPath = appPath
@@ -57,6 +66,25 @@ public struct LauncherConfiguration: Codable, Equatable {
         self.playerHeight = playerHeight
     }
 
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            displayName: try values.decode(String.self, forKey: .displayName),
+            animationMode: try values.decodeIfPresent(StartupMode.self, forKey: .animationMode) ?? .webView,
+            video: try values.decode(String.self, forKey: .video),
+            appBundleIdentifier: try values.decode(String.self, forKey: .appBundleIdentifier),
+            appPath: try values.decode(String.self, forKey: .appPath),
+            holdAt: try values.decode(Double.self, forKey: .holdAt),
+            transitionStart: try values.decode(Double.self, forKey: .transitionStart),
+            transitionEnd: try values.decode(Double.self, forKey: .transitionEnd),
+            maxWaitSeconds: try values.decode(Double.self, forKey: .maxWaitSeconds),
+            volume: try values.decode(Double.self, forKey: .volume),
+            fullscreen: try values.decode(Bool.self, forKey: .fullscreen),
+            playerWidth: try values.decode(Int.self, forKey: .playerWidth),
+            playerHeight: try values.decode(Int.self, forKey: .playerHeight)
+        )
+    }
+
     public static func decode(from data: Data) throws -> LauncherConfiguration {
         let configuration = try JSONDecoder().decode(LauncherConfiguration.self, from: data)
         try configuration.validate()
@@ -67,7 +95,7 @@ public struct LauncherConfiguration: Codable, Equatable {
         guard !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw LauncherConfigurationError("DisplayName 不能为空。")
         }
-        guard !video.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard animationMode != .mp4 || !video.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw LauncherConfigurationError("Video 必须指向本地视频文件。")
         }
         let hasBundleIdentifier = !appBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

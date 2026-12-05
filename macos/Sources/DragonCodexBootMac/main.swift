@@ -23,15 +23,12 @@ private final class BootWindow: NSWindow {
 
 private enum LauncherError: LocalizedError {
     case missingConfig
-    case missingVideo(URL)
     case missingApp(String)
 
     var errorDescription: String? {
         switch self {
         case .missingConfig:
             return "找不到 macOS 配置文件。请重新运行构建脚本。"
-        case .missingVideo(let url):
-            return "找不到启动视频：\n\(url.path)\n\n请把 MP4 放到该位置，或修改 launcher.json 中的 Video。"
         case .missingApp(let detail):
             return "找不到 Codex 桌面 App。\n\(detail)\n\n请在 launcher.json 中填写正确的 AppBundleIdentifier 或 AppPath。"
         }
@@ -64,7 +61,9 @@ private struct RuntimeConfiguration {
         let data = try Data(contentsOf: configURL)
         let configuration = try LauncherConfiguration.decode(from: data)
         let runtime = RuntimeConfiguration(configuration: configuration, root: supportRoot)
-        runtime.copyBundledVideoIfNeeded()
+        if configuration.animationMode == .mp4 {
+            runtime.copyBundledVideoIfNeeded()
+        }
         return runtime
     }
 
@@ -146,15 +145,17 @@ private final class BootController: NSObject, NSWindowDelegate {
     private var targetApplication: NSRunningApplication?
     private var window: NSWindow?
     private var player: AVPlayer?
+    private var startupWebView: StartupWebView?
     private var timer: Timer?
     private var endObserver: NSObjectProtocol?
     private var statusObservation: NSKeyValueObservation?
     private var keyMonitor: Any?
     private var statusLabel: NSTextField?
     private var handedOff = false
+    private var openingTarget = false
     private var waitingAtHold = false
     private var elapsedBeforeWait: Double = 0
-    private var startedAt = Date()
+    private var startedAt = ProcessInfo.processInfo.systemUptime
     private let watchMode: Bool
     private let onFinish: (@MainActor () -> Void)?
 
@@ -173,9 +174,6 @@ private final class BootController: NSObject, NSWindowDelegate {
         self.watchMode = watchMode
         self.onFinish = onFinish
         super.init()
-        guard FileManager.default.fileExists(atPath: videoURL.path) else {
-            throw LauncherError.missingVideo(videoURL)
-        }
     }
 
     func start(matching targetFrame: CGRect? = nil) {
@@ -225,41 +223,52 @@ private final class BootController: NSObject, NSWindowDelegate {
             rootView.layer?.masksToBounds = true
         }
 
-        let videoView = AVPlayerView(frame: rootView.bounds)
-        videoView.translatesAutoresizingMaskIntoConstraints = false
-        videoView.controlsStyle = .none
-        videoView.videoGravity = .resizeAspectFill
-        rootView.addSubview(videoView)
+        let animationView: NSView
+        switch configuration.animationMode {
+        case .webView:
+            #if SWIFT_PACKAGE
+            let bundle = Bundle.module
+            #else
+            let bundle = Bundle.main
+            #endif
+            let directory = (bundle.resourceURL ?? bundle.bundleURL)
+                .appendingPathComponent("StartupScreen", isDirectory: true)
+            let web = StartupWebView(
+                directory: directory,
+                volume: configuration.volume,
+                onReveal: { [weak self] in
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = 0.55
+                        self?.window?.animator().alphaValue = 0
+                    }
+                }
+            ) { [weak self] failure in
+                if let failure {
+                    self?.animationFailed(failure)
+                } else {
+                    self?.handOff()
+                }
+            }
+            startupWebView = web
+            animationView = web.view
+        case .mp4:
+            let videoView = AVPlayerView(frame: rootView.bounds)
+            videoView.controlsStyle = .none
+            videoView.videoGravity = .resizeAspectFill
+            animationView = videoView
+        }
+        animationView.translatesAutoresizingMaskIntoConstraints = false
+        rootView.addSubview(animationView)
         NSLayoutConstraint.activate([
-            videoView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-            videoView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-            videoView.topAnchor.constraint(equalTo: rootView.topAnchor),
-            videoView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
+            animationView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+            animationView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+            animationView.topAnchor.constraint(equalTo: rootView.topAnchor),
+            animationView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
         ])
 
-        let skipButton = NSButton(title: "跳过  Esc", target: self, action: #selector(skip))
-        skipButton.bezelStyle = .rounded
-        skipButton.font = .systemFont(ofSize: 14, weight: .medium)
-        skipButton.alphaValue = 0.78
-        skipButton.translatesAutoresizingMaskIntoConstraints = false
-        rootView.addSubview(skipButton)
-        NSLayoutConstraint.activate([
-            skipButton.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
-            skipButton.topAnchor.constraint(equalTo: rootView.topAnchor, constant: 20),
-        ])
-
-        let label = NSTextField(labelWithString: "Codex 正在启动…  Esc 跳过")
-        label.textColor = .white
-        label.font = .systemFont(ofSize: 16, weight: .medium)
-        label.alignment = .center
-        label.isHidden = true
-        label.translatesAutoresizingMaskIntoConstraints = false
-        rootView.addSubview(label)
-        NSLayoutConstraint.activate([
-            label.centerXAnchor.constraint(equalTo: rootView.centerXAnchor),
-            label.bottomAnchor.constraint(equalTo: rootView.bottomAnchor, constant: -36),
-        ])
-        statusLabel = label
+        if configuration.animationMode == .mp4 {
+            installVideoControls(in: rootView)
+        }
 
         playerWindow.contentView = rootView
         playerWindow.makeKeyAndOrderFront(nil)
@@ -270,17 +279,51 @@ private final class BootController: NSObject, NSWindowDelegate {
         } else {
             beginOpeningTarget()
         }
-        beginPlayback(in: videoView)
-        startedAt = Date()
-        let playbackTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+        startedAt = ProcessInfo.processInfo.systemUptime
+        let interval = configuration.animationMode == .mp4 ? 1.0 / 30.0 : 0.25
+        let playbackTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
         timer = playbackTimer
         RunLoop.main.add(playbackTimer, forMode: .common)
-        NSLog("Dragon Codex Boot started; video=%@", videoURL.path)
+        if let startupWebView {
+            playerWindow.makeFirstResponder(startupWebView.view)
+            startupWebView.start()
+        } else if let videoView = animationView as? AVPlayerView {
+            beginPlayback(in: videoView)
+        }
+        NSLog("Dragon Codex Boot started; animation=%@", configuration.animationMode.rawValue)
+    }
+
+    private func installVideoControls(in rootView: NSView) {
+        let skipButton = NSButton(title: "跳过  Esc", target: self, action: #selector(skip))
+        skipButton.bezelStyle = .rounded
+        skipButton.font = .systemFont(ofSize: 14, weight: .medium)
+        skipButton.alphaValue = 0.78
+        skipButton.translatesAutoresizingMaskIntoConstraints = false
+        rootView.addSubview(skipButton)
+
+        let label = NSTextField(labelWithString: "Codex 正在启动…  Esc 跳过")
+        label.textColor = .white
+        label.font = .systemFont(ofSize: 16, weight: .medium)
+        label.alignment = .center
+        label.isHidden = true
+        label.translatesAutoresizingMaskIntoConstraints = false
+        rootView.addSubview(label)
+        statusLabel = label
+        NSLayoutConstraint.activate([
+            skipButton.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
+            skipButton.topAnchor.constraint(equalTo: rootView.topAnchor, constant: 20),
+            label.centerXAnchor.constraint(equalTo: rootView.centerXAnchor),
+            label.bottomAnchor.constraint(equalTo: rootView.bottomAnchor, constant: -36),
+        ])
     }
 
     private func beginPlayback(in view: AVPlayerView) {
+        guard FileManager.default.isReadableFile(atPath: videoURL.path) else {
+            animationFailed("Cannot read startup video at \(videoURL.path)")
+            return
+        }
         let item = AVPlayerItem(url: videoURL)
         let mediaPlayer = AVPlayer(playerItem: item)
         mediaPlayer.volume = Float(configuration.volume)
@@ -297,27 +340,35 @@ private final class BootController: NSObject, NSWindowDelegate {
         statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             guard item.status == .failed else { return }
             let error = item.error
-            Task { @MainActor [weak self] in self?.showPlaybackFailure(error) }
+            Task { @MainActor [weak self] in
+                self?.animationFailed(error?.localizedDescription ?? "Startup video playback failed.")
+            }
         }
         mediaPlayer.play()
     }
 
     private func beginOpeningTarget() {
-        if let running = targetApplication, !running.isTerminated {
-            revealTargetBehindOverlay(running)
-            return
-        }
+        openingTarget = true
         let openConfiguration = NSWorkspace.OpenConfiguration()
         openConfiguration.activates = true
         NSWorkspace.shared.openApplication(at: appURL, configuration: openConfiguration) { [weak self] app, error in
             Task { @MainActor in
                 guard let self else { return }
-                if let error {
-                    self.showPlaybackFailure(error)
-                    return
-                }
+                self.openingTarget = false
                 self.targetApplication = app
-                if let app { self.revealTargetBehindOverlay(app) }
+                if let error {
+                    NSLog("Could not open Codex: %@", error.localizedDescription)
+                    if !self.handedOff {
+                        self.handOff()
+                        return
+                    }
+                }
+                if self.handedOff {
+                    self.activateTarget()
+                    NSApplication.shared.terminate(nil)
+                } else if let app {
+                    self.revealTargetBehindOverlay(app)
+                }
             }
         }
     }
@@ -346,16 +397,18 @@ private final class BootController: NSObject, NSWindowDelegate {
     }
 
     private func tick() {
-        guard !handedOff, let player, let window else { return }
+        guard !handedOff, let window else { return }
         if watchMode, targetApplication?.isTerminated != false {
             handOff()
             return
         }
-        if Date().timeIntervalSince(startedAt) > configuration.maxWaitSeconds + 20 {
-            handOff()
+        let timeout = configuration.maxWaitSeconds + (configuration.animationMode == .mp4 ? 20 : 0)
+        if ProcessInfo.processInfo.systemUptime - startedAt >= timeout {
+            animationFailed("Startup animation timed out.")
             return
         }
 
+        guard let player else { return }
         let time = player.currentTime().seconds
         guard time.isFinite else { return }
         let ready = targetIsReady()
@@ -391,18 +444,8 @@ private final class BootController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func showPlaybackFailure(_ error: Error?) {
-        guard !handedOff else { return }
-        player?.pause()
-        // A normal modal alert must not sit underneath the screen-saver-level video.
-        window?.orderOut(nil)
-        activateLauncher()
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "启动动画或 Codex 启动失败"
-        alert.informativeText = error?.localizedDescription ?? "无法播放启动视频。按确定后将尝试切换到 Codex。"
-        alert.addButton(withTitle: "切换到 Codex")
-        alert.runModal()
+    private func animationFailed(_ reason: String) {
+        NSLog("Skipping startup animation: %@", reason)
         handOff()
     }
 
@@ -411,6 +454,8 @@ private final class BootController: NSObject, NSWindowDelegate {
         handedOff = true
         timer?.invalidate()
         timer = nil
+        startupWebView?.stop()
+        startupWebView = nil
         player?.pause()
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
@@ -423,25 +468,25 @@ private final class BootController: NSObject, NSWindowDelegate {
         window?.close()
         window = nil
 
+        activateTarget()
         if watchMode {
-            if let app = targetApplication, !app.isTerminated {
-                app.unhide()
-                _ = app.activate(options: [.activateAllWindows])
-            }
             onFinish?()
-            return
+        } else if !openingTarget {
+            NSApplication.shared.terminate(nil)
         }
+    }
 
+    private func activateTarget() {
         if let app = targetApplication, !app.isTerminated {
             app.unhide()
-            _ = app.activate(options: [.activateAllWindows])
-            NSApplication.shared.terminate(nil)
-        } else {
-            let openConfiguration = NSWorkspace.OpenConfiguration()
-            openConfiguration.activates = true
-            NSWorkspace.shared.openApplication(at: appURL, configuration: openConfiguration) { _, error in
-                if let error { NSLog("Codex handoff launch failed: %@", error.localizedDescription) }
-                NSApplication.shared.terminate(nil)
+            if #available(macOS 14.0, *) {
+                if NSApplication.shared.isActive {
+                    NSApplication.shared.yieldActivation(to: app)
+                    if app.activate(from: .current, options: [.activateAllWindows]) { return }
+                }
+                _ = app.activate(options: [.activateAllWindows])
+            } else {
+                _ = app.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
             }
         }
     }
@@ -645,7 +690,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !watchMode }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
 private func exampleConfigurationURL() -> URL? {

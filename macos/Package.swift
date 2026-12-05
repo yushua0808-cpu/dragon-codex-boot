@@ -13,7 +13,8 @@ let package = Package(
         .executableTarget(
             name: "DragonCodexBootMac",
             dependencies: ["DragonCodexBootCore"],
-            path: "Sources/DragonCodexBootMac"
+            path: "Sources/DragonCodexBootMac",
+            resources: [.copy("StartupScreen")]
         ),
         .testTarget(
             name: "DragonCodexBootCoreTests",
