@@ -20,6 +20,12 @@ internal static class GeometryTests {
    string legacy=File.ReadAllText(args[0]).Replace("\"AutoReplaceEntrypoints\": true,","").Replace("\"ScanAllLocalDrives\": true,","");
    Check(new JavaScriptSerializer().Deserialize<Config>(legacy).AutoReplaceEntrypoints,"Legacy JSON retains default");
    Check(!new JavaScriptSerializer().Deserialize<Config>("{\"AutoReplaceEntrypoints\":false}").AutoReplaceEntrypoints,"Explicit opt-out is retained");
+   Check(new JavaScriptSerializer().Deserialize<Config>("{}").Enabled,"Missing Enabled preserves playback");
+   Config disabled=new JavaScriptSerializer().Deserialize<Config>("{\"Enabled\":false,\"AppLaunch\":\"shell:AppsFolder\\\\app!App\"}");
+   Entry.ValidateConfig(disabled);
+   Check(!disabled.Enabled&&disabled.Video==null,"Disabled playback requires no video or window geometry");
+   Reject(disabled,x=>x.AppLaunch="shell:AppsFolder\\app!App extra","invalid direct launch target");
+   Reject(disabled,x=>x.Enabled=true,"enabled playback still requires video and geometry");
    Check(Geometry.At(c.ScreenFrames,-1)==c.ScreenFrames[0],"First frame clamp");
    Check(Geometry.At(c.ScreenFrames,999)==c.ScreenFrames[c.ScreenFrames.Count-1],"Last frame clamp");
    double mid=(c.ScreenFrames[0].Time+c.ScreenFrames[1].Time)/2;

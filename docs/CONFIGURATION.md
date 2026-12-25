@@ -4,6 +4,7 @@
 
 | 字段 | 含义 |
 | --- | --- |
+| `Enabled`（仅 Windows） | 默认 `true`。设为 `false` 后，原快捷方式直接打开 `AppLaunch` 指向的客户端，无需视频或播放窗口。启动时也会跳过自动快捷方式扫描。 |
 | `DisplayName` | 播放窗口的显示名 |
 | `Video` | 本地 MP4，相对路径以可执行文件目录为基准，也可写绝对路径 |
 | `AppLaunch` | 已安装客户端的 `shell:AppsFolder\包族名!应用ID` |

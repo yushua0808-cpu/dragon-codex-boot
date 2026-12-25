@@ -23,7 +23,8 @@ using System.Windows.Threading;
 
 namespace DragonCodexBoot {
  public sealed class Config {
-  public Config() { AutoReplaceEntrypoints=true; ScanAllLocalDrives=true; }
+  public Config() { Enabled=true; AutoReplaceEntrypoints=true; ScanAllLocalDrives=true; }
+  public bool Enabled { get; set; }
   public bool AutoReplaceEntrypoints { get; set; }
   public bool ScanAllLocalDrives { get; set; }
   public string DisplayName { get; set; }
@@ -358,12 +359,14 @@ namespace DragonCodexBoot {
   }
   private static bool Finite(double n) { return !Double.IsNaN(n)&&!Double.IsInfinity(n); }
   public static void ValidateConfig(Config c) {
-   if(c==null||String.IsNullOrEmpty(c.Video)||String.IsNullOrEmpty(c.AppLaunch)||String.IsNullOrEmpty(c.ProcessPathContains)
-    ||c.ProcessNames==null||c.ProcessNames.Length==0||c.ScreenFrames==null||c.ScreenFrames.Count<2)throw new ArgumentException("启动器配置不完整");
+   if(c==null)throw new ArgumentException("启动器配置不完整");
    string appPrefix="shell:AppsFolder\\";
-   if(!c.AppLaunch.StartsWith(appPrefix,StringComparison.OrdinalIgnoreCase)
+   if(String.IsNullOrEmpty(c.AppLaunch)||!c.AppLaunch.StartsWith(appPrefix,StringComparison.OrdinalIgnoreCase)
     ||!System.Text.RegularExpressions.Regex.IsMatch(c.AppLaunch.Substring(appPrefix.Length),@"^[A-Za-z0-9_.-]+![A-Za-z0-9_.-]+$"))
     throw new ArgumentException("AppLaunch必须是已安装应用的shell:AppsFolder标识。");
+   if(!c.Enabled)return;
+   if(String.IsNullOrEmpty(c.Video)||String.IsNullOrEmpty(c.ProcessPathContains)
+    ||c.ProcessNames==null||c.ProcessNames.Length==0||c.ScreenFrames==null||c.ScreenFrames.Count<2)throw new ArgumentException("启动器配置不完整");
    if(String.IsNullOrWhiteSpace(c.Video)||String.IsNullOrWhiteSpace(c.ProcessPathContains)
     ||c.ProcessNames.Any(n=>String.IsNullOrWhiteSpace(n)||!System.Text.RegularExpressions.Regex.IsMatch(n,@"^[A-Za-z0-9_.-]+$")))
     throw new ArgumentException("视频路径或进程匹配配置无效。");
@@ -382,6 +385,11 @@ namespace DragonCodexBoot {
   private static void Assert(bool b,string why) { if(!b)throw new Exception("Self-test: "+why); }
   private static int SelfTest(string root) {
    Config c=ReadConfig(root);
+   if(!c.Enabled){
+    Directory.CreateDirectory(Path.Combine(root,"qa"));
+    File.WriteAllText(Path.Combine(root,"qa","self-test.json"),"{\"ok\":true,\"playbackEnabled\":false,\"nativeUiTested\":false}");
+    return 0;
+   }
    Assert(Geometry.Ease(0)==0&&Geometry.Ease(1)==1,"fade endpoints");
    int cases=0;
    foreach(int[] size in new int[][] {new int[]{1920,1080},new int[]{1536,864},new int[]{1200,900},new int[]{2560,1440},new int[]{900,1400}}) {
@@ -426,6 +434,10 @@ namespace DragonCodexBoot {
     bool owns;using(Mutex mutex=new Mutex(true,"Local\\DragonCodexBoot",out owns)) {
      if(!owns)return 0;
      Config c=ReadConfig(root);
+     if(!c.Enabled){
+      using(Process launch=Process.Start(new ProcessStartInfo("explorer.exe",c.AppLaunch){UseShellExecute=true})) {}
+      return 0;
+     }
      if(!File.Exists(Path.GetFullPath(Path.Combine(root,c.Video))))throw new Exception("未找到启动视频。请先运行scripts/Import-Animation.ps1导入自己的MP4，或修改launcher.json的Video路径。");
      if(c.AutoReplaceEntrypoints) {
       try { Integrate(root,"Auto",false); }
