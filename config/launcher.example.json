@@ -1,4 +1,5 @@
 {
+  "Enabled": true,
   "AutoReplaceEntrypoints": true,
   "ScanAllLocalDrives": true,
   "Video": "media/startup.mp4",
